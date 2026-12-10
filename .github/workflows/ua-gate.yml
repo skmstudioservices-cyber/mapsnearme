@@ -59,8 +59,13 @@ jobs:
 
           echo "--- content check: a 200 must carry a real page, not a shell ---"
           BODY=$(curl -s -m 25 -A "$AHB" "$PAGE?cb=$RANDOM$RANDOM")
-          echo "$BODY" | grep -c 'Businesses in Agra' | sed 's/^/h1-present: /'
-          echo "$BODY" | grep -c 'Not available in your region' | sed 's/^/geo-block-leak: /'
-          echo "$BODY" | grep -q 'Businesses in Agra' || fail=1
+          # grep -c exits 1 on zero matches; under `bash -e` + pipefail that
+          # would fail this job on a correct result. Capture, do not pipe.
+          H1=$(printf '%s' "$BODY" | grep -c 'Businesses in Agra' || true)
+          LEAK=$(printf '%s' "$BODY" | grep -c 'Not available in your region' || true)
+          echo "h1-present: $H1"
+          echo "geo-block-leak: $LEAK"
+          [ "$H1" -ge 1 ] || fail=1
+          [ "$LEAK" -eq 0 ] || fail=1
 
           exit $fail
