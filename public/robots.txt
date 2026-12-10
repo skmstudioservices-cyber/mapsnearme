@@ -130,11 +130,16 @@ User-agent: VelenPublicWebCrawler
 Disallow: /
 
 # --- Heavy SEO/data crawlers blocked (quota burners) ---
+# 11 Dec 2026 — AhrefsBot and SemrushBot are ALLOWED from here on. They are the
+# two tools this site is audited with, and blocking them only produced a false
+# "2,188 4XX URLs" report: the geo guard answered them 403 on every URL.
+# This host is Pages with no D1 read cost, so the crawl is requests only.
+# Rollback: restore the two "Disallow: /" lines under their user-agents.
 User-agent: AhrefsBot
-Disallow: /
+Allow: /
 
 User-agent: SemrushBot
-Disallow: /
+Allow: /
 
 User-agent: MJ12bot
 Disallow: /
