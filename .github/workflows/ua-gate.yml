@@ -1,0 +1,66 @@
+name: UA gate (mapsnearme)
+
+# WHY THIS EXISTS (11 Dec 2026, checklist 7.4)
+# The geo guard answered every non-India request with 403, and the Ahrefs audit
+# crawler is not an Indian client, so all 2,187 sitemap URLs were reported as
+# "2,188 4XX URLs". This gate pins the behaviour that matters: search and audit
+# crawlers get 200, an ordinary visitor from outside India still gets 403.
+# Push-triggered because the GitHub App cannot dispatch workflows.
+
+on:
+  push:
+    paths:
+      - 'src/middleware.ts'
+      - 'public/robots.txt'
+      - 'public/sitemap-index.xml'
+      - '.github/workflows/ua-gate.yml'
+  workflow_dispatch:
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Wait for this deploy, then assert the UA matrix
+        run: |
+          set -uo pipefail
+          PAGE="https://mapsnearme.pages.dev/city/agra"
+          AHB='Mozilla/5.0 (compatible; AhrefsBot/7.0; +http://ahrefs.com/robot/)'
+          SEB='Mozilla/5.0 (compatible; SemrushBot/7~bl; +http://www.semrush.com/bot.html)'
+          GB='Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)'
+          HUMAN='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36'
+
+          code() { curl -s -o /dev/null -w '%{http_code}' -m 25 -A "$2" "$1"; }
+
+          for i in $(seq 1 30); do
+            c=$(code "$PAGE?cb=$RANDOM$i" "$AHB")
+            echo "wait $i: AhrefsBot -> $c"
+            if [ "$c" = "200" ]; then break; fi
+            sleep 10
+          done
+
+          fail=0
+          check() {
+            c=$(code "$2?cb=$RANDOM$RANDOM" "$3")
+            echo "$1 -> $c (want $4)"
+            [ "$c" = "$4" ] || fail=1
+          }
+          check "AhrefsBot"    "$PAGE" "$AHB"   200
+          check "SemrushBot"   "$PAGE" "$SEB"   200
+          check "Googlebot"    "$PAGE" "$GB"    200
+          check "human outside IN" "$PAGE" "$HUMAN" 403
+          check "sitemap-index.xml (AhrefsBot)" "https://mapsnearme.pages.dev/sitemap-index.xml" "$AHB" 200
+          check "sitemap.xml (AhrefsBot)" "https://mapsnearme.pages.dev/sitemap.xml" "$AHB" 200
+
+          echo "--- robots.txt on the live host ---"
+          curl -s -m 25 -A "$AHB" https://mapsnearme.pages.dev/robots.txt | grep -A1 'User-agent: AhrefsBot' || fail=1
+
+          echo "--- content check: a 200 must carry a real page, not a shell ---"
+          BODY=$(curl -s -m 25 -A "$AHB" "$PAGE?cb=$RANDOM$RANDOM")
+          echo "$BODY" | grep -c 'Businesses in Agra' | sed 's/^/h1-present: /'
+          echo "$BODY" | grep -c 'Not available in your region' | sed 's/^/geo-block-leak: /'
+          echo "$BODY" | grep -q 'Businesses in Agra' || fail=1
+
+          exit $fail
