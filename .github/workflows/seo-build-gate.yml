@@ -1,0 +1,42 @@
+name: SEO build gate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Build Astro output
+        run: npm run build
+      - name: Check generated SEO files
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -d dist
+          test -s dist/robots.txt
+          test -s dist/sitemap.xml || test -s dist/sitemap-index.xml
+          html_count=$(find dist -type f -name '*.html' | wc -l)
+          test "$html_count" -gt 0
+          missing_titles=0
+          missing_descriptions=0
+          while IFS= read -r -d '' file; do
+            grep -qi '<title' "$file" || { echo "Missing title: $file"; missing_titles=$((missing_titles+1)); }
+            grep -qi 'name=["'"'"'description["'"'"']' "$file" || { echo "Missing description: $file"; missing_descriptions=$((missing_descriptions+1)); }
+          done < <(find dist -type f -name '*.html' -print0)
+          test "$missing_titles" -eq 0
+          test "$missing_descriptions" -eq 0
